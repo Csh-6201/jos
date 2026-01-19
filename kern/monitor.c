@@ -28,6 +28,9 @@ static struct Command commands[] = {
 	{ "help", "Display this list of commands", mon_help },
 	{ "kerninfo", "Display information about the kernel", mon_kerninfo },
 	{ "hidden", "Run hidden test cases", exec_hidden_cases},
+	{ "backtrace", "Display a stack backtrace", mon_backtrace },
+	// lab 1 extra point
+	{ "show", "Display colorful ASCII art", mon_show },
 };
 
 /***** Implementations of basic kernel monitor commands *****/
@@ -63,14 +66,67 @@ mon_backtrace(int argc, char **argv, struct Trapframe *tf)
 {
 	// LAB 1: Your code here.
     // HINT 1: use read_ebp().
+	uint32_t *ebp = (uint32_t *) read_ebp();
+
+	cprintf("Stack backtrace:\n");
     // HINT 2: print the current ebp on the first line (not current_ebp[0])
+	while(ebp != 0){
+		// return address
+		uint32_t eip = ebp[1];
+
+		cprintf("  ebp %08x  eip %08x  args %08x %08x %08x %08x %08x\n",
+				ebp, eip, ebp[2], ebp[3], ebp[4], ebp[5], ebp[6]);
+		
+		// offset = eip - start
+		
+		struct Eipdebuginfo info;
+		debuginfo_eip(eip, &info);
+		cprintf("         %s:%d: %.*s+%d\n",
+				info.eip_file,
+				info.eip_line,
+				info.eip_fn_namelen,
+				info.eip_fn_name,
+				eip - info.eip_fn_addr);
+		
+		
+		// go to previous stack
+		ebp = (uint32_t *) ebp[0];
+	}
 	return 0;
 }
+
 
 int exec_hidden_cases(int argc, char **argv, struct Trapframe *tf) {
 	hidden_test_cases();
 	return 0;
 }
+
+// extra point for lab 1
+int
+mon_show(int argc, char **argv, struct Trapframe *tf)
+{
+    cons_setcolor(VGA_ATTR(VGA_COLOR_BLACK, VGA_COLOR_RED));
+    cprintf("RED\n");
+
+    cons_setcolor(VGA_ATTR(VGA_COLOR_BLACK, VGA_COLOR_YELLOW));
+    cprintf("YELLOW\n");
+
+    cons_setcolor(VGA_ATTR(VGA_COLOR_BLACK, VGA_COLOR_GREEN));
+    cprintf("GREEN\n");
+
+    cons_setcolor(VGA_ATTR(VGA_COLOR_BLACK, VGA_COLOR_CYAN));
+    cprintf("CYAN\n");
+
+    cons_setcolor(VGA_ATTR(VGA_COLOR_BLACK, VGA_COLOR_MAGENTA));
+    cprintf("MAGENTA\n");
+
+    cons_setcolor(0x07);
+    return 0;
+}
+// end of extra point for lab 1
+
+
+
 
 /***** Kernel monitor command interpreter *****/
 
@@ -132,3 +188,5 @@ monitor(struct Trapframe *tf)
 				break;
 	}
 }
+
+

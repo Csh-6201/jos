@@ -128,6 +128,8 @@ lpt_putc(int c)
 static unsigned addr_6845;
 static uint16_t *crt_buf;
 static uint16_t crt_pos;
+// extra point for lab 1
+static uint8_t crt_color = 0x07;
 
 static void
 cga_init(void)
@@ -164,7 +166,9 @@ cga_putc(int c)
 {
 	// if no attribute given, then use black on white
 	if (!(c & ~0xFF))
-		c |= 0x0700;
+		//c |= 0x0700;
+		// extra point for lab 1
+		c |= (crt_color << 8);
 
 	switch (c & 0xff) {
 	case '\b':
@@ -187,7 +191,9 @@ cga_putc(int c)
 		cons_putc(' ');
 		break;
 	default:
-		crt_buf[crt_pos++] = c;		/* write the character */
+		//crt_buf[crt_pos++] = c;		/* write the character */
+		// extra point for lab 1
+		crt_buf[crt_pos++] = (crt_color << 8) | (c & 0xff);
 		break;
 	}
 
@@ -197,7 +203,9 @@ cga_putc(int c)
 
 		memmove(crt_buf, crt_buf + CRT_COLS, (CRT_SIZE - CRT_COLS) * sizeof(uint16_t));
 		for (i = CRT_SIZE - CRT_COLS; i < CRT_SIZE; i++)
-			crt_buf[i] = 0x0700 | ' ';
+			//crt_buf[i] = 0x0700 | ' ';
+			// extra point for lab 1
+			crt_buf[i] = (crt_color << 8) | ' ';
 		crt_pos -= CRT_COLS;
 	}
 
@@ -448,6 +456,20 @@ cons_init(void)
 	if (!serial_exists)
 		cprintf("Serial port does not exist!\n");
 }
+
+// extra point for lab 1
+void
+cons_setcolor(uint8_t attr)
+{
+    crt_color = attr;
+}
+
+uint8_t
+cons_getcolor(void)
+{
+    return crt_color;
+}
+// end of extra point for lab 1
 
 
 // `High'-level console I/O.  Used by readline and cprintf.
