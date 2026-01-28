@@ -1,0 +1,93 @@
+Questions:
+
+a.  What entries (rows) in the page directory have been filled in at this point? 
+    What addresses do they map and where do they point? In other words, 
+    fill out this table as much as possible:
+
+    Ans:
+    virtual address layout:
+    | 10 bits PDE | 10 bits PTE | 12 bits offset |
+
+    Each PDE covers 2^(10+12) = 2^22 bytes = 4MB
+    Base VA of entry i = i << 22
+
+    Entries 0–2 map low memory with identity mapping (VA = PA).
+    Entries near 1023 map kernel memory at high virtual addresses (KERNBASE).
+
+    Entry | Base VA     | Points to
+    -----------------------------------------------
+    1023  | 0xFFC00000  | kernel map: PA 0x0FC00000–0x0FFFFFFF
+    1022  | 0xFF800000  | kernel map: PA 0x0F800000–0x0FBFFFFF
+    ...   | ...         | kernel physical memory mapping
+    2     | 0x00800000  | identity map to PA 0x00800000
+    1     | 0x00400000  | identity map to PA 0x00400000
+    0     | 0x00000000  | identity map to PA 0x00000000
+
+    Boundary: user below UTOP, kernel above ULIM.
+
+b.  We have placed the kernel and user environment in the same address space. 
+    Why will user programs not be able to read or write the kernel’s memory? 
+    What specific mechanisms protect the kernel memory?
+
+    Ans:
+    User programs cannot read or write kernel memory because the kernel uses
+    page table permission bits.
+    Kernel pages do not have the PTE_U bit set, so user mode is not allowed
+    to access them.
+
+c.  What is the maximum amount of physical memory that this operating system can support? Why?
+
+    Ans:
+    The maximum amount of physical memory this OS can support is 4GB.
+    This is because the system uses 32-bit addresses, so physical addresses are
+    32 bits wide. That allows at most 2^32 bytes of physical memory, which is 4GB.
+
+d.  How much space overhead is there for managing memory, if we actually had the maximum amount of physical memory? 
+    How is this overhead broken down?
+
+    Ans:
+    If the OS supports the maximum 4GB of physical memory, there are 2^20
+    physical pages because each page is 4KB.
+
+    The memory overhead comes from:
+
+    1) pages[] array:
+    There is one PageInfo per physical page.
+    Each PageInfo is about 8 bytes.
+    So the total overhead is about:
+    2^20 × 8 bytes ≈ 8 MB.
+
+    2) Page tables:
+    Each page table is 4KB and maps 4MB of memory.
+    To map 4GB, we need 1024 page tables.
+    So this takes:
+    1024 × 4KB = 4 MB.
+
+    3) Page directory:
+    There is one page directory, which takes 4KB.
+
+    So the total memory overhead is about:
+    8 MB + 4 MB + 4 KB ≈ 12 MB.
+
+    This overhead is used to track pages and manage address translation.
+
+e.  Revisit the page table setup in kern/entry.S and kern/entrypgdir.c. 
+    Immediately after we turn on paging, EIP is still a low number (a little over 1MB). 
+    At what point do we transition to running at an EIP above KERNBASE? 
+    What makes it possible for us to continue executing at a low EIP between 
+    when we enable paging and when we begin running at an EIP above KERNBASE? 
+    Why is this transition necessary?
+
+    Ans:
+    After paging is turned on, we jump to a high virtual address in entry.S,
+    and that is when EIP moves above KERNBASE.
+    We can keep running at a low EIP right after enabling paging because the
+    initial page directory maps low virtual addresses to the same physical
+    addresses (identity mapping). So instructions at low addresses still
+    work even with paging enabled.
+    This transition is necessary because the kernel is linked to run at high
+    virtual addresses above KERNBASE, and the lower address space is reserved
+    for user programs.
+
+
+

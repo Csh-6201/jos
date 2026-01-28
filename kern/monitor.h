@@ -18,6 +18,9 @@ int mon_backtrace(int argc, char **argv, struct Trapframe *tf);
 int exec_hidden_cases(int argc, char **argv, struct Trapframe *tf);
 // extra point for lab 1
 int mon_show(int argc, char **argv, struct Trapframe *tf);
+// extra point for lab 2
+int mon_showmappings(int argc, char **argv, struct Trapframe *tf);
+
 
 
 #endif	// !JOS_KERN_MONITOR_H

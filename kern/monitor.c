@@ -6,7 +6,7 @@
 #include <inc/memlayout.h>
 #include <inc/assert.h>
 #include <inc/x86.h>
-
+#include <kern/hidden.h>
 #include <kern/console.h>
 #include <kern/monitor.h>
 #include <kern/kdebug.h>
@@ -25,10 +25,13 @@ struct Command {
 static struct Command commands[] = {
 	{ "help", "Display this list of commands", mon_help },
 	{ "kerninfo", "Display information about the kernel", mon_kerninfo },
-	{ "hidden", "Run hidden test cases", exec_hidden_cases},
+	{ "hidden", "Run hidden test cases", exec_hidden_cases },
 	{ "backtrace", "Display a stack backtrace", mon_backtrace },
 	// lab 1 extra point
 	{ "show", "Display colorful ASCII art", mon_show },
+	// lab 2 extra point
+	{ "showmappings", "Show VA->PA mappings for a virtual address range", mon_showmappings },
+
 };
 
 /***** Implementations of basic kernel monitor commands *****/
@@ -93,10 +96,9 @@ mon_backtrace(int argc, char **argv, struct Trapframe *tf)
 	return 0;
 }
 
-
 int exec_hidden_cases(int argc, char **argv, struct Trapframe *tf) {
-	hidden_test_cases();
-	return 0;
+    hidden_test_cases();
+    return 0;
 }
 
 // extra point for lab 1
@@ -123,7 +125,47 @@ mon_show(int argc, char **argv, struct Trapframe *tf)
 }
 // end of extra point for lab 1
 
+// extra point for lab 2
+int
+mon_showmappings(int argc, char **argv, struct Trapframe *tf)
+{
+    if (argc != 3) {
+        cprintf("Usage: showmappings start_va end_va\n");
+        return 0;
+    }
 
+    uintptr_t start = strtol(argv[1], 0, 16);
+    uintptr_t end   = strtol(argv[2], 0, 16);
+
+    // page-align the range
+    start = ROUNDDOWN(start, PGSIZE);
+    end   = ROUNDDOWN(end, PGSIZE);
+
+    if (start > end) {
+        cprintf("showmappings: start_va must be <= end_va\n");
+        return 0;
+    }
+
+    for (uintptr_t va = start; va <= end; va += PGSIZE) {
+        pte_t *pte = pgdir_walk(kern_pgdir, (void *)va, 0);
+
+        if (pte == NULL || (*pte & PTE_P) == 0) {
+            cprintf("VA 0x%08x -> unmapped\n", va);
+            continue;
+        }
+
+        physaddr_t pa = PTE_ADDR(*pte);
+
+        cprintf("VA 0x%08x -> PA 0x%08x  perm:", va, pa);
+        cprintf("%c", (*pte & PTE_U) ? 'U' : '-');
+        cprintf("%c", (*pte & PTE_W) ? 'W' : '-');
+        cprintf("%c", (*pte & PTE_P) ? 'P' : '-');
+        cprintf("\n");
+    }
+
+    return 0;
+}
+// end of extra point for lab 2
 
 
 /***** Kernel monitor command interpreter *****/
