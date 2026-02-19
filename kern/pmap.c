@@ -8,7 +8,12 @@
 
 #include <kern/pmap.h>
 #include <kern/kclock.h>
+
 #include <kern/env.h>
+
+
+#include <kern/hidden.h>
+
 
 // These variables are set by i386_detect_memory()
 size_t npages;			// Amount of physical memory (in pages)
@@ -104,7 +109,20 @@ boot_alloc(uint32_t n)
 	//
 	// LAB 2: Your code here.
 
-	return NULL;
+
+	if(n == 0)
+		return nextfree;
+		
+	result = nextfree;
+	nextfree = ROUNDUP((char *)nextfree + n, PGSIZE);
+	// Allocate the rest part
+
+	// npages = number of physical pages
+	if((uint32_t) nextfree - KERNBASE > npages * PGSIZE)
+		panic("boot_alloc: out of memory");
+
+	return result;
+
 }
 
 // Set up a two-level page table:
@@ -126,7 +144,11 @@ mem_init(void)
 	i386_detect_memory();
 
 	// Remove this line when you're ready to test this function.
-	panic("mem_init: This function is not finished\n");
+
+	// panic("mem_init: This function is not finished\n");
+
+	// panic("mem_init: This function is not finished\n");
+
 
 	//////////////////////////////////////////////////////////////////////
 	// create initial page directory.
@@ -150,10 +172,17 @@ mem_init(void)
 	// to initialize all fields of each struct PageInfo to 0.
 	// Your code goes here:
 
+	pages = (struct PageInfo*) boot_alloc(npages * sizeof(struct PageInfo));
+	memset(pages, 0, npages * sizeof(struct PageInfo));
 
 	//////////////////////////////////////////////////////////////////////
 	// Make 'envs' point to an array of size 'NENV' of 'struct Env'.
 	// LAB 3: Your code here.
+
+	envs = (struct Env*) boot_alloc(NENV * sizeof(struct Env));
+	memset(envs, 0, NENV * sizeof(struct Env));
+
+
 
 	//////////////////////////////////////////////////////////////////////
 	// Now that we've allocated the initial kernel data structures, we set
@@ -162,6 +191,10 @@ mem_init(void)
 	// particular, we can now map memory using boot_map_region
 	// or page_insert
 	page_init();
+
+
+	assert(((void *)kern_pgdir) !=  ((void *)pages));
+
 
 	check_page_free_list(1);
 	check_page_alloc();
@@ -177,6 +210,8 @@ mem_init(void)
 	//      (ie. perm = PTE_U | PTE_P)
 	//    - pages itself -- kernel RW, user NONE
 	// Your code goes here:
+	boot_map_region(kern_pgdir, UPAGES, ROUNDUP(npages * sizeof(struct PageInfo), PGSIZE),
+					PADDR(pages), PTE_U);
 
 	//////////////////////////////////////////////////////////////////////
 	// Map the 'envs' array read-only by the user at linear address UENVS
@@ -185,6 +220,13 @@ mem_init(void)
 	//    - the new image at UENVS  -- kernel R, user R
 	//    - envs itself -- kernel RW, user NONE
 	// LAB 3: Your code here.
+	boot_map_region(kern_pgdir, UENVS, ROUNDUP(NENV * sizeof(struct Env), PGSIZE),
+	 				PADDR(envs), PTE_U);
+	
+
+	// enough full pages
+	
+
 
 	//////////////////////////////////////////////////////////////////////
 	// Use the physical memory that 'bootstack' refers to as the kernel
@@ -198,6 +240,13 @@ mem_init(void)
 	//     Permissions: kernel RW, user NONE
 	// Your code goes here:
 
+
+	// [KSTACKTOP-KSTKSIZE, KSTACKTOP): real stack ==> mapped, RW for kernel 
+	// [KSTACKTOP-PTSIZE, KSTACKTOP-KSTKSIZE): guard ==> unmapped
+	boot_map_region(kern_pgdir, KSTACKTOP - KSTKSIZE, KSTKSIZE,
+					PADDR(bootstack), PTE_W);
+
+
 	//////////////////////////////////////////////////////////////////////
 	// Map all of physical memory at KERNBASE.
 	// Ie.  the VA range [KERNBASE, 2^32) should map to
@@ -206,6 +255,11 @@ mem_init(void)
 	// we just set up the mapping anyway.
 	// Permissions: kernel RW, user NONE
 	// Your code goes here:
+
+
+	// 0x10000000 = 256MB
+	boot_map_region(kern_pgdir, KERNBASE, 0x10000000, 0, PTE_W);
+
 
 	// Check that the initial page directory has been set up correctly.
 	check_kern_pgdir();
@@ -230,6 +284,11 @@ mem_init(void)
 
 	// Some more checks, only possible after kern_pgdir is installed.
 	check_page_installed_pgdir();
+
+
+	// Hidden test cases
+	hidden_test_cases();
+
 }
 
 // --------------------------------------------------------------
@@ -264,12 +323,53 @@ page_init(void)
 	// Change the code to reflect this.
 	// NB: DO NOT actually touch the physical memory corresponding to
 	// free pages!
+
+	/*
+
 	size_t i;
 	for (i = 0; i < npages; i++) {
 		pages[i].pp_ref = 0;
 		pages[i].pp_link = page_free_list;
 		page_free_list = &pages[i];
+
 	}
+
+	}*/
+	size_t i;
+
+	page_free_list = NULL;
+
+	uintptr_t first_free_pa = PADDR(boot_alloc(0));
+
+	// 1) page 0 (real-mode IDT and BIOS) in use
+	pages[0].pp_ref = 1;
+	pages[0].pp_link = NULL;
+
+	// 2) The rest of base memory, [PGSIZE, npages_basemem * PGSIZE) is free.
+	for(i = 1; i < npages_basemem; i++){
+		pages[i].pp_ref = 0;
+		pages[i].pp_link = page_free_list;
+		page_free_list = &pages[i];
+	}
+
+	// 3) IO hole [IOPHYSMEM, EXTPHYSMEM), which must never be allocated. in use
+	for(i = PGNUM(IOPHYSMEM); i < PGNUM(EXTPHYSMEM); i++){
+		pages[i].pp_ref = 1;
+		pages[i].pp_link = NULL;
+	}
+
+	for(i = PGNUM(EXTPHYSMEM); i < PGNUM(first_free_pa); i++){
+		pages[i].pp_ref = 1;
+		pages[i].pp_link = NULL;
+	}
+
+	for(i = PGNUM(first_free_pa); i < npages; i++){
+		pages[i].pp_ref = 0;
+		pages[i].pp_link = page_free_list;
+		page_free_list = &pages[i];
+	}
+
+
 }
 
 //
@@ -288,7 +388,28 @@ struct PageInfo *
 page_alloc(int alloc_flags)
 {
 	// Fill this function in
-	return 0;
+
+
+	struct PageInfo *pp;
+
+	// no free memory
+	if(page_free_list == NULL){
+		return NULL;
+	}
+
+	// pop from free list
+	pp = page_free_list;
+	page_free_list = pp->pp_link;
+
+	pp->pp_link = NULL;
+
+	// If (alloc_flags & ALLOC_ZERO), fills the entire returned physical page with '\0' bytes.
+	if(alloc_flags & ALLOC_ZERO){
+		memset(page2kva(pp), 0, PGSIZE);
+	}
+
+	return pp;
+
 }
 
 //
@@ -301,6 +422,17 @@ page_free(struct PageInfo *pp)
 	// Fill this function in
 	// Hint: You may want to panic if pp->pp_ref is nonzero or
 	// pp->pp_link is not NULL.
+
+	if(pp->pp_ref != 0)
+		panic("page_free: pp->pp_ref is nonzero");
+
+	if(pp->pp_link != NULL)
+		panic("page_free: pp->pp_link is not NULL");
+
+	pp->pp_link = page_free_list;
+	page_free_list = pp;
+
+
 }
 
 //
@@ -340,7 +472,41 @@ pte_t *
 pgdir_walk(pde_t *pgdir, const void *va, int create)
 {
 	// Fill this function in
-	return NULL;
+
+	
+	pde_t *pde = &pgdir[PDX(va)];
+
+	// page table already exist
+	// returns a pointer into the new page table page
+
+	// PTE_ADDR(*pde): removes the flags and keeps only the address part
+	if(*pde & PTE_P){
+		// getting the page table, which is an array of PTEs
+		// pt: pointer to the start of the page table array
+		pte_t *pt = (pte_t*) KADDR(PTE_ADDR(*pde));
+		return &pt[PTX(va)];
+	}
+
+	// page table doesn't exist
+	if(!create)
+		return NULL;
+
+	// allocate new page table
+	struct PageInfo *pp = page_alloc(ALLOC_ZERO);
+	if(pp == NULL)
+		return NULL;
+
+	pp->pp_ref++;
+
+	// present, writable, user
+	*pde = page2pa(pp) | PTE_P | PTE_W | PTE_U;
+
+	// page2kva(pp) = KADDR(page2pa(pp))
+	pte_t *pt = (pte_t*) page2kva(pp);
+
+	// points to a single PTE entry
+	return &pt[PTX(va)];
+
 }
 
 //
@@ -358,6 +524,22 @@ static void
 boot_map_region(pde_t *pgdir, uintptr_t va, size_t size, physaddr_t pa, int perm)
 {
 	// Fill this function in
+
+
+	// PTE(va+i) = (pa+i) | perm | PTE_P
+	size_t i;
+
+	for(i = 0; i < size; i += PGSIZE){
+		// create = 1
+		pte_t *pte = pgdir_walk(pgdir, (void*)(va + i), 1);
+		if (pte == NULL)
+			panic("boot_map_region: pgdir_walk failed");
+
+		// perm might include PTE_W, PTE_U, etc
+		*pte = (pa + i) | perm | PTE_P;
+	}
+
+
 }
 
 //
@@ -389,6 +571,23 @@ int
 page_insert(pde_t *pgdir, struct PageInfo *pp, void *va, int perm)
 {
 	// Fill this function in
+
+
+	pte_t *pte = pgdir_walk(pgdir, va, 1);
+	if(pte == NULL)
+		return -E_NO_MEM;
+
+	// if the old mapping is the same page pp, then page_remove() would decrement it 
+	// incrementing first prevents it from going to 0 and being freed
+	pp->pp_ref++;
+
+	// old
+	if(*pte & PTE_P)
+		page_remove(pgdir, va);
+
+	*pte = page2pa(pp) | perm | PTE_P;
+
+
 	return 0;
 }
 
@@ -407,7 +606,28 @@ struct PageInfo *
 page_lookup(pde_t *pgdir, void *va, pte_t **pte_store)
 {
 	// Fill this function in
-	return NULL;
+
+
+	// find PTE for va
+	// create = 0
+	pte_t *pte = pgdir_walk(pgdir, va, 0);
+	if(pte == NULL)
+		return NULL;
+
+	// not present
+	if(!(*pte & PTE_P))
+		return NULL;
+
+	// need to store?
+	if(pte_store)
+		*pte_store = pte;
+
+	// PTE_ADDR(*pte) extracts the physical page base address (clears low 12 flag bits)
+	physaddr_t pa = PTE_ADDR(*pte);
+	
+	// pa2page(pa) converts that physical address into its PageInfo*
+	return pa2page(pa);
+
 }
 
 //
@@ -429,6 +649,18 @@ void
 page_remove(pde_t *pgdir, void *va)
 {
 	// Fill this function in
+
+	pte_t *pte = NULL;
+
+	struct PageInfo *pp = page_lookup(pgdir, va, &pte);
+	if(pp == NULL)
+		return;
+
+	// unmap: clear PTE
+	*pte = 0;
+	page_decref(pp);
+	tlb_invalidate(pgdir, va);
+
 }
 
 //
@@ -442,6 +674,7 @@ tlb_invalidate(pde_t *pgdir, void *va)
 	// For now, there is only one address space, so always invalidate.
 	invlpg(va);
 }
+
 
 static uintptr_t user_mem_check_addr;
 
@@ -467,8 +700,17 @@ int
 user_mem_check(struct Env *env, const void *va, size_t len, int perm)
 {
 	// LAB 3: Your code here.
-
+	uint32_t start = (uint32_t)ROUNDDOWN((char *)va, PGSIZE);
+	uint32_t end = (uint32_t)ROUNDUP((char *)va+len, PGSIZE);
+	for(; start < end; start += PGSIZE) {
+		pte_t *pte = pgdir_walk(env->env_pgdir, (void*)start, 0);
+		if((start >= ULIM) || (pte == NULL) || !(*pte & PTE_P) || ((*pte & perm) != perm)) {
+			user_mem_check_addr = (start < (uint32_t)va ? (uint32_t)va : start);
+			return -E_FAULT;
+		}
+	}
 	return 0;
+
 }
 
 //
@@ -653,10 +895,12 @@ check_kern_pgdir(void)
 	for (i = 0; i < n; i += PGSIZE)
 		assert(check_va2pa(pgdir, UPAGES + i) == PADDR(pages) + i);
 
+
 	// check envs array (new test for lab 3)
 	n = ROUNDUP(NENV*sizeof(struct Env), PGSIZE);
 	for (i = 0; i < n; i += PGSIZE)
 		assert(check_va2pa(pgdir, UENVS + i) == PADDR(envs) + i);
+
 
 	// check phys mem
 	for (i = 0; i < npages * PGSIZE; i += PGSIZE)
@@ -673,7 +917,9 @@ check_kern_pgdir(void)
 		case PDX(UVPT):
 		case PDX(KSTACKTOP-1):
 		case PDX(UPAGES):
+
 		case PDX(UENVS):
+
 			assert(pgdir[i] & PTE_P);
 			break;
 		default:
@@ -901,4 +1147,8 @@ check_page_installed_pgdir(void)
 	page_free(pp0);
 
 	cprintf("check_page_installed_pgdir() succeeded!\n");
+
 }
+
+
+

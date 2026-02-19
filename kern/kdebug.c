@@ -205,6 +205,17 @@ debuginfo_eip(uintptr_t addr, struct Eipdebuginfo *info)
 	//	Look at the STABS documentation and <inc/stab.h> to find
 	//	which one.
 	// Your code here.
+	
+	// lab 1
+	// find source line
+	stab_binsearch(stabs, &lline, &rline, N_SLINE, addr);
+	// if not found
+	if(lline > rline){
+		return -1;
+	}
+	// store
+	info->eip_line = stabs[lline].n_desc;
+
 
 
 	// Search backwards from the line number for the relevant filename
